@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 
 from ui.actualizador import es_paquete_microsoft_store
 from ui.escena import CanvasView, GridScene
-from ui.constantes import CORREO_SOPORTE, TEMA_STITCH, URL_REPOSITORIO_GITHUB, VERSION_APP
+from ui.constantes import TEMA_STITCH, URL_REPOSITORIO_GITHUB, VERSION_APP
 from ui.perfil_egl import WidgetPerfilEGLHGL
 from ui.grafico_bombas import (
     WidgetGraficoBombas,
@@ -132,6 +132,19 @@ class InterfazMixin:
         dialogo = DialogoReportarError(self)
         dialogo.exec_()
 
+    def mostrar_tutorial_proyecto(self):
+        """Abre el diálogo del video tutorial de presentación del proyecto (instancia única)."""
+        tutorial = getattr(self, "_dialogo_tutorial", None)
+        if tutorial is None:
+            from ui.tutorial import DialogoTutorialVideo
+
+            tutorial = DialogoTutorialVideo(self)
+            self._dialogo_tutorial = tutorial
+            tutorial.finished.connect(lambda _resultado: setattr(self, "_dialogo_tutorial", None))
+        tutorial.show()
+        tutorial.raise_()
+        tutorial.activateWindow()
+
     def _on_trazado_global_cambiado(self, texto):
         modo = "ortogonal" if "ortogonal" in str(texto).lower() else "recto"
         scene = getattr(self, "canvas_view", None)
@@ -236,7 +249,26 @@ class InterfazMixin:
         sep_nav_inf.setStyleSheet("background-color: #e2e8f0; border: none;")
         nav_layout.addWidget(sep_nav_inf, 0, Qt.AlignHCenter)
 
-        # Botón superior de la esquina inferior izquierda: Reportar un error
+        # Botón superior del bloque inferior izquierdo: Video tutorial del proyecto
+        self.btn_tutorial = QToolButton()
+        self.btn_tutorial.setObjectName("navBtnTutorial")
+        self.btn_tutorial.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+        self.btn_tutorial.setIcon(crear_icono_herramienta("tutorial", "#0369a1"))
+        self.btn_tutorial.setIconSize(QSize(21, 21))
+        self.btn_tutorial.setText("TUTORIAL")
+        self.btn_tutorial.setFixedSize(58, 50)
+        f_nav_inf = QFont("Segoe UI")
+        if hasattr(f_nav_inf, "setFamilies"):
+            f_nav_inf.setFamilies(["Inter", "Segoe UI"])
+        f_nav_inf.setPixelSize(9)
+        f_nav_inf.setWeight(QFont.Bold)
+        self.btn_tutorial.setFont(f_nav_inf)
+        self.btn_tutorial.setCursor(Qt.PointingHandCursor)
+        self.btn_tutorial.setToolTip("Ver video tutorial: presentación del proyecto")
+        self.btn_tutorial.clicked.connect(self.mostrar_tutorial_proyecto)
+        nav_layout.addWidget(self.btn_tutorial, 0, Qt.AlignHCenter)
+
+        # Botón intermedio de la esquina inferior izquierda: Reportar un error
         self.btn_reportar_error = QToolButton()
         self.btn_reportar_error.setObjectName("navBtnReport")
         self.btn_reportar_error.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
@@ -246,7 +278,7 @@ class InterfazMixin:
         self.btn_reportar_error.setFixedSize(58, 50)
         self.btn_reportar_error.setCursor(Qt.PointingHandCursor)
         self.btn_reportar_error.setToolTip(
-            f"Reportar un error con descripción y foto ({CORREO_SOPORTE})"
+            "Reportar un error con descripción y foto"
         )
         self.btn_reportar_error.clicked.connect(self._abrir_dialogo_reportar_error)
         nav_layout.addWidget(self.btn_reportar_error, 0, Qt.AlignHCenter)

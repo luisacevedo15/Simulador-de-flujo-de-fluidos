@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QImage, QPainter
+from PyQt5.QtGui import QIcon, QImage, QPainter
 
 from ui.constantes import ARCHIVO_ICONO, ARCHIVO_ICONO_PROYECTO, VERSION_APP
 
@@ -26,11 +26,32 @@ def _normalizar_version_msix(version_app):
     return f"{partes[0]}.{partes[1]}.{partes[2]}.0"
 
 
+def _cargar_imagen_maxima_resolucion(ruta_origen):
+    """Carga un archivo de imagen o .ico usando la mayor resolución disponible (p. ej. 256×256)."""
+    if not os.path.isfile(ruta_origen):
+        raise FileNotFoundError(f"No se pudo encontrar el ícono: {ruta_origen}")
+
+    if ruta_origen.lower().endswith(".ico"):
+        from PyQt5.QtWidgets import QApplication
+
+        _app = QApplication.instance() or QApplication([])
+        icono = QIcon(ruta_origen)
+        tamanos = icono.availableSizes()
+        if tamanos:
+            tam_max = max(tamanos, key=lambda sz: sz.width() * sz.height())
+            imagen = icono.pixmap(tam_max).toImage()
+            if not imagen.isNull():
+                return imagen
+
+    imagen = QImage(ruta_origen)
+    if imagen.isNull():
+        raise FileNotFoundError(f"No se pudo cargar el ícono: {ruta_origen}")
+    return imagen
+
+
 def _generar_png_centrado(ruta_origen, ruta_destino, ancho, alto, margen=0.1):
     """Renderiza un ícono centrado en un lienzo transparente con tamaño exacto."""
-    origen = QImage(ruta_origen)
-    if origen.isNull():
-        raise FileNotFoundError(f"No se pudo cargar el ícono: {ruta_origen}")
+    origen = _cargar_imagen_maxima_resolucion(ruta_origen)
 
     lienzo = QImage(ancho, alto, QImage.Format_ARGB32)
     lienzo.fill(Qt.transparent)
@@ -41,15 +62,27 @@ def _generar_png_centrado(ruta_origen, ruta_destino, ancho, alto, margen=0.1):
     y = (alto - escalado.height()) // 2
 
     pintor = QPainter(lienzo)
+    pintor.setRenderHint(QPainter.Antialiasing)
+    pintor.setRenderHint(QPainter.SmoothPixmapTransform)
     pintor.drawImage(x, y, escalado)
     pintor.end()
+    os.makedirs(os.path.dirname(os.path.abspath(ruta_destino)), exist_ok=True)
     if not lienzo.save(ruta_destino, "PNG"):
         raise OSError(f"No se pudo guardar {ruta_destino}")
+    return ruta_destino
 
 
-def _buscar_makeappx():
-    """Encuentra makeappx.exe del Windows 10/11 SDK."""
-    en_path = shutil.which("makeappx.exe")
+def exportar_logo_store_300(ruta_destino=None, ruta_origen=ARCHIVO_ICONO):
+    """Genera un PNG nítido de 300×300 para subir en Partner Center / Microsoft Store."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    destino = ruta_destino or os.path.join(base_dir, "presentacion", "logo_store_300x300.png")
+    origen = ruta_origen if os.path.isabs(ruta_origen) else os.path.join(base_dir, ruta_origen)
+    return _generar_png_centrado(origen, destino, 300, 300, margen=0.06)
+
+
+def _buscar_herramienta_sdk(nombre_exe, obligatorio=True):
+    """Encuentra una herramienta del Windows 10/11 SDK (makeappx.exe, makepri.exe)."""
+    en_path = shutil.which(nombre_exe)
     if en_path:
         return en_path
 
@@ -60,14 +93,26 @@ def _buscar_makeappx():
         "bin",
         "*",
         "x64",
-        "makeappx.exe",
+        nombre_exe,
     )
     candidatos = sorted(glob.glob(patron), reverse=True)
     if candidatos:
         return candidatos[0]
-    raise FileNotFoundError(
-        "No se encontró makeappx.exe. Instala Windows 10/11 SDK para empaquetar MSIX."
-    )
+    if obligatorio:
+        raise FileNotFoundError(
+            f"No se encontró {nombre_exe}. Instala Windows 10/11 SDK para empaquetar MSIX."
+        )
+    return None
+
+
+def _buscar_makeappx():
+    """Encuentra makeappx.exe del Windows 10/11 SDK."""
+    return _buscar_herramienta_sdk("makeappx.exe", obligatorio=True)
+
+
+def _buscar_makepri():
+    """Encuentra makepri.exe del Windows 10/11 SDK si está disponible."""
+    return _buscar_herramienta_sdk("makepri.exe", obligatorio=False)
 
 
 def construir_manifest(version_msix):
@@ -156,11 +201,37 @@ def empaquetar_msix(version_app=VERSION_APP):
     from PyQt5.QtWidgets import QApplication
 
     _app = QApplication.instance() or QApplication([])
-    _generar_png_centrado(ARCHIVO_ICONO, os.path.join(assets_dir, "StoreLogo.png"), 50, 50, margen=0.06)
-    _generar_png_centrado(ARCHIVO_ICONO, os.path.join(assets_dir, "Square44x44Logo.png"), 44, 44, margen=0.06)
-    _generar_png_centrado(ARCHIVO_ICONO, os.path.join(assets_dir, "Square150x150Logo.png"), 150, 150, margen=0.10)
-    _generar_png_centrado(ARCHIVO_ICONO, os.path.join(assets_dir, "Wide310x150Logo.png"), 310, 150, margen=0.12)
-    _generar_png_centrado(ARCHIVO_ICONO_PROYECTO, os.path.join(assets_dir, "GotaLogo.png"), 44, 44, margen=0.06)
+    makepri = _buscar_makepri()
+    if makepri:
+        especs_assets = [
+            (ARCHIVO_ICONO, "StoreLogo.scale-100.png", 50, 50, 0.06),
+            (ARCHIVO_ICONO, "StoreLogo.scale-200.png", 100, 100, 0.06),
+            (ARCHIVO_ICONO, "StoreLogo.scale-400.png", 200, 200, 0.06),
+            (ARCHIVO_ICONO, "Square44x44Logo.scale-100.png", 44, 44, 0.06),
+            (ARCHIVO_ICONO, "Square44x44Logo.scale-200.png", 88, 88, 0.06),
+            (ARCHIVO_ICONO, "Square44x44Logo.targetsize-256.png", 256, 256, 0.04),
+            (ARCHIVO_ICONO, "Square44x44Logo.altform-unplated_targetsize-256.png", 256, 256, 0.04),
+            (ARCHIVO_ICONO, "Square150x150Logo.scale-100.png", 150, 150, 0.08),
+            (ARCHIVO_ICONO, "Square150x150Logo.scale-200.png", 300, 300, 0.08),
+            (ARCHIVO_ICONO, "Wide310x150Logo.scale-100.png", 310, 150, 0.10),
+            (ARCHIVO_ICONO, "Wide310x150Logo.scale-200.png", 620, 300, 0.10),
+            (ARCHIVO_ICONO_PROYECTO, "GotaLogo.scale-100.png", 44, 44, 0.06),
+            (ARCHIVO_ICONO_PROYECTO, "GotaLogo.scale-200.png", 88, 88, 0.06),
+            (ARCHIVO_ICONO_PROYECTO, "GotaLogo.targetsize-256.png", 256, 256, 0.04),
+        ]
+    else:
+        especs_assets = [
+            (ARCHIVO_ICONO, "StoreLogo.png", 50, 50, 0.06),
+            (ARCHIVO_ICONO, "Square44x44Logo.png", 44, 44, 0.06),
+            (ARCHIVO_ICONO, "Square150x150Logo.png", 150, 150, 0.08),
+            (ARCHIVO_ICONO, "Wide310x150Logo.png", 310, 150, 0.10),
+            (ARCHIVO_ICONO_PROYECTO, "GotaLogo.png", 44, 44, 0.06),
+        ]
+
+    for origen_ico, nombre_png, ancho, alto, margen in especs_assets:
+        _generar_png_centrado(
+            origen_ico, os.path.join(assets_dir, nombre_png), ancho, alto, margen=margen
+        )
 
     manifest_path = os.path.join(staging_dir, "AppxManifest.xml")
     with open(manifest_path, "w", encoding="utf-8") as f:
@@ -168,6 +239,55 @@ def empaquetar_msix(version_app=VERSION_APP):
 
     salida_dir = os.path.join(base_dir, "dist", "store")
     os.makedirs(salida_dir, exist_ok=True)
+    exportar_logo_store_300(os.path.join(base_dir, "presentacion", "logo_store_300x300.png"))
+    exportar_logo_store_300(os.path.join(salida_dir, "logo_store_300x300.png"))
+
+    if makepri:
+        priconfig_path = os.path.join(base_dir, "build", "priconfig.xml")
+        pri_path = os.path.join(staging_dir, "resources.pri")
+        priconfig_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<resources targetOsVersion="10.0.0" majorVersion="1">
+  <index root="\\" startIndexAt="Assets">
+    <default>
+      <qualifier name="Language" value="es"/>
+      <qualifier name="Contrast" value="standard"/>
+      <qualifier name="Scale" value="100"/>
+      <qualifier name="HomeRegion" value="001"/>
+      <qualifier name="TargetSize" value="256"/>
+      <qualifier name="LayoutDirection" value="LTR"/>
+      <qualifier name="Theme" value="dark"/>
+      <qualifier name="AlternateForm" value=""/>
+      <qualifier name="DXFeatureLevel" value="DX9"/>
+      <qualifier name="Configuration" value=""/>
+      <qualifier name="DeviceFamily" value="Universal"/>
+      <qualifier name="Custom" value=""/>
+    </default>
+    <indexer-config type="folder" foldernameAsQualifier="true" filenameAsQualifier="true" qualifierDelimiter="."/>
+    <indexer-config type="resw" convertDotsToSlashes="true" initialPath=""/>
+    <indexer-config type="resjson" initialPath=""/>
+    <indexer-config type="PRI"/>
+  </index>
+</resources>
+"""
+        with open(priconfig_path, "w", encoding="utf-8") as f:
+            f.write(priconfig_xml)
+        subprocess.run(
+            [
+                makepri,
+                "new",
+                "/pr",
+                staging_dir,
+                "/cf",
+                priconfig_path,
+                "/mn",
+                manifest_path,
+                "/of",
+                pri_path,
+                "/o",
+            ],
+            check=True,
+        )
+
     salida_msix = os.path.join(salida_dir, f"Simulador_Flujo_de_Fluidos_{version_msix}_x64.msix")
 
     makeappx = _buscar_makeappx()

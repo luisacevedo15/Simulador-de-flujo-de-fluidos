@@ -5,7 +5,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('logo_1.ico', '.'), ('Gota_archivo_para_los_json.ico', '.'), ('logo_2.jpg', '.'), ('logo_3.png', '.'), ('Recto.mp4', '.'), ('Ortogonal.mp4', '.')],
+    datas=[('logo_1.ico', '.'), ('Gota_archivo_para_los_json.ico', '.'), ('logo_2.jpg', '.'), ('logo_3.png', '.'), ('Recto.mp4', '.'), ('Ortogonal.mp4', '.'), ('presentacion/Presentacion_720.mp4', 'presentacion')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

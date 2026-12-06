@@ -331,6 +331,56 @@ def crear_icono_herramienta(tipo, color_hex="#0c4e77"):
         ruta_montana.lineTo(16.0, 12.2)
         ruta_montana.lineTo(19.5, 17.5)
         p.drawPath(ruta_montana)
+    elif tipo == "tutorial":
+        # Pantalla de video tutorial con botón de reproducción y barra inferior
+        p.setBrush(QColor(c.red(), c.green(), c.blue(), 30))
+        p.setPen(QPen(c, 1.85, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.drawRoundedRect(QRectF(2.8, 3.8, 18.4, 13.0), 3.2, 3.2)
+        p.setBrush(c)
+        p.setPen(Qt.NoPen)
+        p.drawPolygon(QPolygonF([QPointF(10.0, 7.4), QPointF(15.4, 10.3), QPointF(10.0, 13.2)]))
+        p.setPen(QPen(c, 1.9, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(6.0, 19.6), QPointF(18.0, 19.6))
+        p.setBrush(c)
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(QPointF(10.5, 19.6), 1.6, 1.6)
+    elif tipo == "volumen":
+        p.setBrush(c)
+        p.setPen(QPen(c, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        cuerpo = QPolygonF([
+            QPointF(4.0, 9.5), QPointF(7.6, 9.5), QPointF(12.2, 5.5),
+            QPointF(12.2, 18.5), QPointF(7.6, 14.5), QPointF(4.0, 14.5),
+        ])
+        p.drawPolygon(cuerpo)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, 1.75, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(QRectF(12.8, 8.2, 4.4, 7.6), -55 * 16, 110 * 16)
+        p.drawArc(QRectF(14.5, 5.6, 6.2, 12.8), -55 * 16, 110 * 16)
+    elif tipo == "volumen_silencio":
+        p.setBrush(c)
+        p.setPen(QPen(c, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        cuerpo = QPolygonF([
+            QPointF(4.0, 9.5), QPointF(7.6, 9.5), QPointF(12.2, 5.5),
+            QPointF(12.2, 18.5), QPointF(7.6, 14.5), QPointF(4.0, 14.5),
+        ])
+        p.drawPolygon(cuerpo)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, 1.85, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(15.2, 9.4), QPointF(19.8, 14.6))
+        p.drawLine(QPointF(19.8, 9.4), QPointF(15.2, 14.6))
+    elif tipo == "abrir_externo":
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(c, 1.85, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        ruta_ext = QPainterPath()
+        ruta_ext.moveTo(13.0, 5.0)
+        ruta_ext.lineTo(5.5, 5.0)
+        ruta_ext.lineTo(5.5, 18.5)
+        ruta_ext.lineTo(19.0, 18.5)
+        ruta_ext.lineTo(19.0, 11.0)
+        p.drawPath(ruta_ext)
+        p.drawLine(QPointF(12.0, 12.0), QPointF(19.2, 4.8))
+        p.drawLine(QPointF(14.6, 4.8), QPointF(19.2, 4.8))
+        p.drawLine(QPointF(19.2, 4.8), QPointF(19.2, 9.4))
 
     p.end()
     return QtGui.QIcon(pm)

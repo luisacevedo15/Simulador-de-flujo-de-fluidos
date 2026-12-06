@@ -28,6 +28,7 @@ from ui.actualizador import (
 from ui.constantes import (
     ARCHIVO_ICONO,
     ARCHIVO_ICONO_PROYECTO,
+    CORREO_REPORTES,
     CORREO_SOPORTE,
     TEXTO_AUTOR,
     URL_REPOSITORIO_GITHUB,
@@ -99,6 +100,19 @@ def test_iconos_contienen_multiples_resoluciones_windows(ventana):
         assert not icono.isNull()
         tamanos = {(sz.width(), sz.height()) for sz in icono.availableSizes()}
         assert esperados.issubset(tamanos), f"{archivo} solo tiene {tamanos}"
+
+
+def test_msix_carga_maxima_resolucion_ico_y_exporta_logo_300(ventana, tmp_path):
+    from build_msix import _cargar_imagen_maxima_resolucion, _generar_png_centrado
+
+    img_max = _cargar_imagen_maxima_resolucion(ruta_recurso(ARCHIVO_ICONO))
+    assert img_max.width() == 256 and img_max.height() == 256
+
+    destino = tmp_path / "logo_300.png"
+    _generar_png_centrado(ruta_recurso(ARCHIVO_ICONO), str(destino), 300, 300, margen=0.06)
+    salida = QImage(str(destino))
+    assert not salida.isNull()
+    assert salida.width() == 300 and salida.height() == 300
 
 
 def test_comparacion_versiones_semver():
@@ -316,6 +330,7 @@ def test_botones_barra_son_qpushbutton_y_sincronizan_conectar(ventana):
 def test_correo_autor_y_botones_inferiores_izquierda(ventana, monkeypatch):
     w = ventana
     assert CORREO_SOPORTE == "luis.acevedos@unmsm.edu.pe"
+    assert CORREO_REPORTES == "luizzz.a.c@gmail.com"
     assert "luis.acevedos@unmsm.edu.pe" in TEXTO_AUTOR
     assert "Ninguna" in w.canvas_view.lbl_hud_seleccion.text()
 
@@ -334,7 +349,8 @@ def test_envio_reporte_error_webhook_y_dialogo(ventana, tmp_path):
     w = ventana
     dlg = DialogoReportarError(w)
     try:
-        assert CORREO_SOPORTE in dlg.lbl_subtitulo.text()
+        assert CORREO_REPORTES not in dlg.lbl_subtitulo.text()
+        assert "automáticamente" in dlg.lbl_subtitulo.text()
         pm = QPixmap(120, 80)
         pm.fill(Qt.white)
         assert dlg.bandeja_foto.establecer_pixmap(pm, "evidencia.png") is True
@@ -360,7 +376,7 @@ def test_envio_reporte_error_webhook_y_dialogo(ventana, tmp_path):
         url, raw_body, _hdrs = peticiones[0]
         assert url == "https://script.google.com/macros/s/test/exec"
         body_json = json.loads(raw_body.decode("utf-8"))
-        assert body_json["destinatario"] == "luis.acevedos@unmsm.edu.pe"
+        assert body_json["destinatario"] == "luizzz.a.c@gmail.com"
         assert "desaparecían" in body_json["descripcion"]
         assert body_json["nombre_imagen"] == "evidencia.png"
         assert len(body_json["imagen_base64"]) > 20
@@ -375,7 +391,7 @@ def test_envio_reporte_error_webhook_y_dialogo(ventana, tmp_path):
             urlopen=fake_urlopen,
         )
         assert ok_directo is True
-        assert peticiones[0][0] == f"https://formsubmit.co/{CORREO_SOPORTE}"
+        assert peticiones[0][0] == f"https://formsubmit.co/{CORREO_REPORTES}"
         assert b"foto.png" in peticiones[0][1]
     finally:
         dlg.close()

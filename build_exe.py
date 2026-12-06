@@ -30,6 +30,7 @@ def compilar(onefile=False):
         "--add-data=logo_3.png;.",
         "--add-data=Recto.mp4;.",
         "--add-data=Ortogonal.mp4;.",
+        "--add-data=presentacion/Presentacion_720.mp4;presentacion",
         "--clean",
         "--noconfirm",
     ]

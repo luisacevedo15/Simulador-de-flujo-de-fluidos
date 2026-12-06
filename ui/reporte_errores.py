@@ -9,8 +9,8 @@ import urllib.error
 import urllib.request
 import uuid
 
-from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QObject, QSize, QThread, Qt, pyqtSignal
-from PyQt5.QtGui import QImage, QPixmap
+from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QObject, QSize, QThread, QUrl, QUrlQuery, Qt, pyqtSignal
+from PyQt5.QtGui import QDesktopServices, QImage, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,
@@ -27,7 +27,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ui.constantes import CORREO_SOPORTE, URL_WEBHOOK_REPORTE, VERSION_APP
+from ui.constantes import CORREO_REPORTES, URL_REPOSITORIO_GITHUB, URL_WEBHOOK_REPORTE, VERSION_APP
 from ui.iconos import crear_icono_herramienta
 
 
@@ -97,6 +97,108 @@ def _construir_multipart(campos, archivos):
     return b"".join(partes), f"multipart/form-data; boundary={limite}"
 
 
+class _ErrorAccesoWebhook(RuntimeError):
+    """Error cuando el webhook responde HTML de acceso denegado o requiere login."""
+
+
+def _parece_html_acceso_denegado(texto):
+    bajo = (texto or "").lower()
+    if "<html" not in bajo and "<!doctype" not in bajo:
+        return False
+    marcas = ("acceso denegado", "necesitas acceso", "servicelogin", "sign in", "forbidden")
+    return any(m in bajo for m in marcas) or True
+
+
+def _enviar_por_webhook(webhook, payload, version_app, timeout, lector):
+    cuerpo = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        webhook,
+        data=cuerpo,
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Accept": "application/json",
+            "User-Agent": f"SimuladorFlujoDeFluidos/{version_app}",
+        },
+        method="POST",
+    )
+    with lector(req, timeout=timeout) as resp:
+        texto_resp = resp.read().decode("utf-8", errors="replace").strip()
+    if texto_resp:
+        if _parece_html_acceso_denegado(texto_resp):
+            raise _ErrorAccesoWebhook(
+                "El webhook de Google Apps Script devolvió una página HTML de acceso restringido."
+            )
+        try:
+            datos = json.loads(texto_resp)
+            if isinstance(datos, dict) and datos.get("ok") is False:
+                raise RuntimeError(str(datos.get("error") or "El servidor rechazó el reporte."))
+        except json.JSONDecodeError:
+            pass
+    return True
+
+
+def _validar_respuesta_formsubmit(texto_resp, destinatario):
+    if not texto_resp:
+        return
+    bajo = texto_resp.lower()
+    if "needs activation" in bajo or "activate form" in bajo or "check your email" in bajo:
+        raise RuntimeError(
+            f"El canal de respaldo ({destinatario}) aún espera un clic único en el correo de activación de FormSubmit."
+        )
+    try:
+        datos = json.loads(texto_resp)
+    except json.JSONDecodeError:
+        return
+    if isinstance(datos, dict):
+        exito = datos.get("success")
+        if exito is False or str(exito).strip().lower() == "false":
+            msg = str(datos.get("message") or "FormSubmit rechazó el reporte.").strip()
+            if "activat" in msg.lower():
+                raise RuntimeError(
+                    f"El canal de respaldo ({destinatario}) aún espera un clic único en el correo de activación de FormSubmit."
+                )
+            raise RuntimeError(msg)
+
+
+def _enviar_por_formsubmit(destinatario, campos, nom_img, mime_img, raw_img, version_app, timeout, lector):
+    cabeceras_origen = {
+        "User-Agent": f"SimuladorFlujoDeFluidos/{version_app}",
+        "Origin": "https://github.com",
+        "Referer": URL_REPOSITORIO_GITHUB,
+    }
+    if raw_img:
+        cuerpo_mp, content_type = _construir_multipart(
+            campos,
+            [("attachment", nom_img, mime_img, raw_img)],
+        )
+        req = urllib.request.Request(
+            f"https://formsubmit.co/{destinatario}",
+            data=cuerpo_mp,
+            headers={**cabeceras_origen, "Content-Type": content_type},
+            method="POST",
+        )
+        with lector(req, timeout=timeout) as resp:
+            texto_resp = resp.read().decode("utf-8", errors="replace").strip()
+        _validar_respuesta_formsubmit(texto_resp, destinatario)
+        return True
+
+    cuerpo_json = json.dumps(campos, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        f"https://formsubmit.co/ajax/{destinatario}",
+        data=cuerpo_json,
+        headers={
+            **cabeceras_origen,
+            "Content-Type": "application/json; charset=utf-8",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    with lector(req, timeout=timeout) as resp:
+        texto_resp = resp.read().decode("utf-8", errors="replace").strip()
+    _validar_respuesta_formsubmit(texto_resp, destinatario)
+    return True
+
+
 def enviar_reporte_error(
     descripcion,
     *,
@@ -104,11 +206,12 @@ def enviar_reporte_error(
     bytes_imagen=None,
     nombre_imagen=None,
     contacto="",
-    destinatario=CORREO_SOPORTE,
+    destinatario=CORREO_REPORTES,
     url_webhook=None,
     version_app=VERSION_APP,
     timeout=20.0,
     urlopen=None,
+    permitir_respaldo=True,
 ):
     """Envía automáticamente el reporte de error y la foto adjunta al correo de soporte."""
     texto_desc = str(descripcion or "").strip()
@@ -131,6 +234,16 @@ def enviar_reporte_error(
     )
     lector = urlopen or urllib.request.urlopen
 
+    campos = {
+        "_subject": asunto,
+        "_template": "table",
+        "_captcha": "false",
+        "Version": f"v{version_app}",
+        "Sistema": sistema_info,
+        "Contacto": texto_contacto or "No especificado",
+        "Descripcion": texto_desc,
+    }
+
     if webhook:
         payload = {
             "destinatario": destinatario,
@@ -143,74 +256,39 @@ def enviar_reporte_error(
             "mime_imagen": mime_img or "",
             "imagen_base64": base64.b64encode(raw_img).decode("ascii") if raw_img else "",
         }
-        cuerpo = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(
-            webhook,
-            data=cuerpo,
-            headers={
-                "Content-Type": "application/json; charset=utf-8",
-                "Accept": "application/json",
-                "User-Agent": f"SimuladorFlujoDeFluidos/{version_app}",
-            },
-            method="POST",
-        )
-        with lector(req, timeout=timeout) as resp:
-            texto_resp = resp.read().decode("utf-8", errors="replace").strip()
-        if texto_resp:
+        try:
+            return _enviar_por_webhook(webhook, payload, version_app, timeout, lector)
+        except urllib.error.HTTPError as exc:
+            if not (permitir_respaldo and (exc.code in (401, 403, 404, 405) or exc.code >= 500)):
+                raise
+            motivo_wh = (
+                "HTTP 403 Forbidden (el webhook no tiene acceso público)"
+                if exc.code == 403
+                else f"HTTP {exc.code} {exc.reason}"
+            )
             try:
-                datos = json.loads(texto_resp)
-                if isinstance(datos, dict) and datos.get("ok") is False:
-                    raise RuntimeError(str(datos.get("error") or "El servidor rechazó el reporte."))
-            except json.JSONDecodeError:
-                pass
-        return True
+                return _enviar_por_formsubmit(
+                    destinatario, campos, nom_img, mime_img, raw_img, version_app, timeout, lector
+                )
+            except Exception as exc_resp:
+                raise RuntimeError(
+                    f"El webhook falló ({motivo_wh}) y el canal de respaldo tampoco pudo enviarlo: {exc_resp}"
+                ) from exc_resp
+        except _ErrorAccesoWebhook as exc:
+            if not permitir_respaldo:
+                raise RuntimeError(str(exc)) from exc
+            try:
+                return _enviar_por_formsubmit(
+                    destinatario, campos, nom_img, mime_img, raw_img, version_app, timeout, lector
+                )
+            except Exception as exc_resp:
+                raise RuntimeError(
+                    f"El webhook falló ({exc}) y el canal de respaldo tampoco pudo enviarlo: {exc_resp}"
+                ) from exc_resp
 
-    # Canal automático directo hacia el correo del autor (multipart si hay foto, JSON AJAX si solo texto)
-    campos = {
-        "_subject": asunto,
-        "_template": "table",
-        "_captcha": "false",
-        "Version": f"v{version_app}",
-        "Sistema": sistema_info,
-        "Contacto": texto_contacto or "No especificado",
-        "Descripcion": texto_desc,
-    }
-    if raw_img:
-        cuerpo_mp, content_type = _construir_multipart(
-            campos,
-            [("attachment", nom_img, mime_img, raw_img)],
-        )
-        url_destino = f"https://formsubmit.co/{destinatario}"
-        req = urllib.request.Request(
-            url_destino,
-            data=cuerpo_mp,
-            headers={
-                "Content-Type": content_type,
-                "User-Agent": f"SimuladorFlujoDeFluidos/{version_app}",
-                "Referer": "https://github.com/luisacevedo15/Simulador-de-flujo-de-fluidos",
-            },
-            method="POST",
-        )
-        with lector(req, timeout=timeout) as resp:
-            resp.read()
-        return True
-
-    url_ajax = f"https://formsubmit.co/ajax/{destinatario}"
-    cuerpo_json = json.dumps(campos, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        url_ajax,
-        data=cuerpo_json,
-        headers={
-            "Content-Type": "application/json; charset=utf-8",
-            "Accept": "application/json",
-            "User-Agent": f"SimuladorFlujoDeFluidos/{version_app}",
-            "Referer": "https://github.com/luisacevedo15/Simulador-de-flujo-de-fluidos",
-        },
-        method="POST",
+    return _enviar_por_formsubmit(
+        destinatario, campos, nom_img, mime_img, raw_img, version_app, timeout, lector
     )
-    with lector(req, timeout=timeout) as resp:
-        resp.read()
-    return True
 
 
 class TrabajadorEnvioReporte(QObject):
@@ -226,7 +304,7 @@ class TrabajadorEnvioReporte(QObject):
         bytes_imagen=None,
         nombre_imagen=None,
         contacto="",
-        destinatario=CORREO_SOPORTE,
+        destinatario=CORREO_REPORTES,
     ):
         super().__init__()
         self._descripcion = descripcion
@@ -245,6 +323,8 @@ class TrabajadorEnvioReporte(QObject):
                 destinatario=self._destinatario,
             )
             self.completado.emit()
+        except urllib.error.HTTPError as exc:
+            self.fallido.emit(f"HTTP {exc.code} {exc.reason}")
         except urllib.error.URLError as exc:
             self.fallido.emit(f"No se pudo conectar para enviar el reporte: {exc.reason}")
         except Exception as exc:
@@ -470,6 +550,7 @@ class DialogoReportarError(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Reportar un error")
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setMinimumSize(560, 490)
         self.resize(580, 520)
         self._hilo_envio = None
@@ -578,7 +659,7 @@ class DialogoReportarError(QDialog):
         )
         col_tit.addWidget(lbl_titulo)
 
-        self.lbl_subtitulo = QLabel(f"Se enviará automáticamente a {CORREO_SOPORTE}")
+        self.lbl_subtitulo = QLabel("Tu reporte se enviará automáticamente para su revisión")
         self.lbl_subtitulo.setStyleSheet(
             "font-family: 'Inter', 'Segoe UI', sans-serif; font-size: 11.5px; color: #64748b;"
         )
@@ -669,7 +750,7 @@ class DialogoReportarError(QDialog):
         self.btn_enviar.setEnabled(False)
         self.btn_enviar.setText("Enviando...")
         self.btn_cancelar.setEnabled(False)
-        self.lbl_estado_envio.setText(f"Enviando reporte a {CORREO_SOPORTE}...")
+        self.lbl_estado_envio.setText("Enviando reporte...")
         self.lbl_estado_envio.show()
 
         hilo = QThread(self)
@@ -678,7 +759,7 @@ class DialogoReportarError(QDialog):
             bytes_imagen=self.bandeja_foto.bytes_imagen,
             nombre_imagen=self.bandeja_foto.nombre_imagen,
             contacto=self.txt_contacto.text().strip(),
-            destinatario=CORREO_SOPORTE,
+            destinatario=CORREO_REPORTES,
         )
         trabajador.moveToThread(hilo)
         hilo.started.connect(trabajador.ejecutar)
@@ -703,7 +784,7 @@ class DialogoReportarError(QDialog):
         QMessageBox.information(
             self,
             "Reporte enviado",
-            f"¡Gracias! Tu reporte fue enviado automáticamente a {CORREO_SOPORTE}.",
+            "¡Gracias! Tu reporte fue enviado correctamente.",
         )
         self.accept()
 
@@ -712,8 +793,33 @@ class DialogoReportarError(QDialog):
         self.btn_enviar.setText("Enviar reporte")
         self.btn_cancelar.setEnabled(True)
         self.lbl_estado_envio.hide()
-        QMessageBox.warning(
-            self,
-            "Error al enviar reporte",
-            f"No se pudo enviar el reporte automáticamente.\n\nDetalle: {detalle}",
+
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Warning)
+        msg.setWindowTitle("Error al enviar reporte")
+        msg.setText("No se pudo enviar el reporte automáticamente.")
+        msg.setInformativeText(
+            f"Detalle: {detalle}\n\n"
+            "Puedes enviarlo manualmente con un clic desde las opciones de abajo."
         )
+        btn_correo = msg.addButton("Abrir correo", QMessageBox.ActionRole)
+        btn_github = msg.addButton("Abrir GitHub Issues", QMessageBox.ActionRole)
+        msg.addButton("Cerrar", QMessageBox.RejectRole)
+        msg.exec_()
+
+        elegido = msg.clickedButton()
+        if elegido is btn_correo:
+            cuerpo = (
+                f"Versión: v{VERSION_APP}\n"
+                f"Sistema: {platform.system()} {platform.release()} ({platform.machine()})\n"
+                f"Contacto: {self.txt_contacto.text().strip() or 'No especificado'}\n\n"
+                f"Descripción:\n{self.txt_descripcion.toPlainText().strip()}"
+            )
+            query = QUrlQuery()
+            query.addQueryItem("subject", f"[Simulador de Fluidos v{VERSION_APP}] Reporte de error")
+            query.addQueryItem("body", cuerpo)
+            url_correo = QUrl(f"mailto:{CORREO_REPORTES}")
+            url_correo.setQuery(query)
+            QDesktopServices.openUrl(url_correo)
+        elif elegido is btn_github:
+            QDesktopServices.openUrl(QUrl(f"{URL_REPOSITORIO_GITHUB}/issues/new"))

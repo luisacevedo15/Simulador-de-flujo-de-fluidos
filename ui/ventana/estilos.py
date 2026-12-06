@@ -168,14 +168,26 @@ class EstilosMixin:
                 border-color: #d7e9f6;
                 color: #075985;
             }
+            QToolButton#navBtnTutorial,
             QToolButton#navBtnReport,
             QToolButton#navBtnGithub {
                 font-family: "Inter", "Segoe UI", sans-serif;
-                font-size: 9.5px;
+                font-size: 9px;
                 font-weight: 700;
                 letter-spacing: 0px;
                 border-radius: 14px;
-                padding: 5px 0px 4px 0px;
+                padding: 5px 1px 4px 1px;
+            }
+            QToolButton#navBtnTutorial {
+                font-size: 9px;
+                background-color: #f0f9ff;
+                color: #0369a1;
+                border: 1px solid #bae6fd;
+            }
+            QToolButton#navBtnTutorial:hover {
+                background-color: #e0f2fe;
+                border-color: #7dd3fc;
+                color: #0c4e77;
             }
             QToolButton#navBtnReport {
                 background-color: #fff5f5;

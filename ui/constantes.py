@@ -69,7 +69,7 @@ ARCHIVO_ICONO = "logo_1.ico"
 ARCHIVO_ICONO_PROYECTO = "Gota_archivo_para_los_json.ico"
 
 
-VERSION_APP = "1.0.3"
+VERSION_APP = "1.0.4"
 
 
 REPOSITORIO_GITHUB = "luisacevedo15/Simulador-de-flujo-de-fluidos"
@@ -78,12 +78,21 @@ REPOSITORIO_GITHUB = "luisacevedo15/Simulador-de-flujo-de-fluidos"
 URL_REPOSITORIO_GITHUB = f"https://github.com/{REPOSITORIO_GITHUB}"
 
 
+RUTA_VIDEO_TUTORIAL = "presentacion/Presentacion_720.mp4"
+
+
+URL_VIDEO_TUTORIAL = f"{URL_REPOSITORIO_GITHUB}/raw/main/presentacion/Presentacion_720.mp4"
+
+
 CORREO_SOPORTE = "luis.acevedos@unmsm.edu.pe"
 
 
+CORREO_REPORTES = "luizzz.a.c@gmail.com"
+
+
 # URL opcional de Google Apps Script (Web App) para envío directo con adjunto.
-# Si está vacía, el sistema usa el canal automático de respaldo hacia CORREO_SOPORTE.
-URL_WEBHOOK_REPORTE = "https://script.google.com/macros/s/AKfycbx9zC1GEIT5qdgybRwo9Jz1PsAX0nLcaLrgM0I0eV9eOUlXcodAbc9OoRs1O5mHYD9uJQ/exec"
+# Si está vacía, el sistema usa el canal automático de respaldo hacia CORREO_REPORTES.
+URL_WEBHOOK_REPORTE = "https://script.google.com/macros/s/AKfycbxwJfhW1svoFybf1grUyDEIfXTxOza-HEy3016k8hqXpNX57Le7s8C4I-PFKxl_X-A/exec"
 
 
 APP_USER_MODEL_ID = "luisacevedo15.SimuladorFlujoDeFluidos.App"
